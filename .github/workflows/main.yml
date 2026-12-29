@@ -1,4 +1,3 @@
-
 name: CopyCut Android APK
 
 on:
@@ -12,7 +11,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout Repository
+      - name: Checkout
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -27,34 +26,56 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Generate Android Project
+      - name: Create Android Project
         run: |
           flutter create \
             --project-name copycut \
             --org com.marandiinfotech \
             --platforms android .
 
-      - name: Set Android Compile SDK 36
+      - name: Install Android SDK 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            --licenses
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" \
+            "build-tools;36.0.0"
+
+      - name: Force Compile SDK 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
+          import re
 
           p = Path("android/app/build.gradle.kts")
           if not p.exists():
               p = Path("android/app/build.gradle")
 
           if not p.exists():
-              raise SystemExit("Android Gradle file not found")
+              raise SystemExit("App Gradle file not found")
 
-          content = p.read_text()
-          content = content.replace(
-              "flutter.compileSdkVersion", "36"
+          s = p.read_text()
+
+          s = re.sub(
+              r'compileSdk\s*=\s*flutter\.compileSdkVersion',
+              'compileSdk = 36',
+              s
           )
-          p.write_text(content)
-          print("Compile SDK updated to 36")
+
+          s = re.sub(
+              r'compileSdkVersion\s+flutter\.compileSdkVersion',
+              'compileSdkVersion 36',
+              s
+          )
+
+          if "compileSdk = flutter.compileSdkVersion" in s:
+              raise SystemExit("Compile SDK update failed")
+
+          p.write_text(s)
+          print("Compile SDK set to 36")
           PY
 
-      - name: Install Dependencies
+      - name: Flutter Dependencies
         run: flutter pub get
 
       - name: Build APK
