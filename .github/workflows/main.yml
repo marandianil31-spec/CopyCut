@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -25,6 +25,7 @@ jobs:
         uses: subosito/flutter-action@v2
         with:
           channel: stable
+          cache: true
 
       - name: Generate Android Project
         run: |
@@ -32,6 +33,26 @@ jobs:
             --project-name copycut \
             --org com.marandiinfotech \
             --platforms android .
+
+      - name: Set Android Compile SDK 36
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          p = Path("android/app/build.gradle.kts")
+          if not p.exists():
+              p = Path("android/app/build.gradle")
+
+          if not p.exists():
+              raise SystemExit("Android Gradle file not found")
+
+          content = p.read_text()
+          content = content.replace(
+              "flutter.compileSdkVersion", "36"
+          )
+          p.write_text(content)
+          print("Compile SDK updated to 36")
+          PY
 
       - name: Install Dependencies
         run: flutter pub get
@@ -44,4 +65,5 @@ jobs:
         with:
           name: CopyCut-Android-APK
           path: build/app/outputs/flutter-apk/app-release.apk
+          retention-days: 7
           
