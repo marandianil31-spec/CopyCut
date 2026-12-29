@@ -1,13 +1,16 @@
-
+import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:file_picker/file_picker.dart';
+import 'package:video_player/video_player.dart';
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
   runApp(const CopyCutApp());
 }
 
-const Color bgColor = Color(0xFF0B0B12);
-const Color cardColor = Color(0xFF171722);
-const Color accentColor = Color(0xFF8B5CF6);
+const Color bg = Color(0xFF0B0B12);
+const Color panel = Color(0xFF191925);
+const Color purple = Color(0xFF8B5CF6);
 
 class CopyCutApp extends StatelessWidget {
   const CopyCutApp({super.key});
@@ -19,235 +22,305 @@ class CopyCutApp extends StatelessWidget {
       title: 'CopyCut',
       theme: ThemeData(
         brightness: Brightness.dark,
-        scaffoldBackgroundColor: bgColor,
+        scaffoldBackgroundColor: bg,
         colorScheme: ColorScheme.fromSeed(
-          seedColor: accentColor,
+          seedColor: purple,
           brightness: Brightness.dark,
         ),
         useMaterial3: true,
       ),
-      home: const HomeScreen(),
+      home: const CopyCutHome(),
     );
   }
 }
 
-class HomeScreen extends StatelessWidget {
-  const HomeScreen({super.key});
+class CopyCutHome extends StatefulWidget {
+  const CopyCutHome({super.key});
 
-  void showMessage(BuildContext context, String message) {
+  @override
+  State<CopyCutHome> createState() => _CopyCutHomeState();
+}
+
+class _CopyCutHomeState extends State<CopyCutHome> {
+  VideoPlayerController? controller;
+  String? videoPath;
+  String? videoName;
+  bool loading = false;
+  String status = 'Ready to start';
+  double progress = 0;
+
+  Future<void> selectVideo() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.video,
+        allowMultiple: false,
+        withData: false,
+      );
+
+      if (result == null || result.files.single.path == null) {
+        return;
+      }
+
+      final path = result.files.single.path!;
+      final newController =
+          VideoPlayerController.file(File(path));
+
+      await newController.initialize();
+
+      await controller?.dispose();
+
+      if (!mounted) {
+        await newController.dispose();
+        return;
+      }
+
+      setState(() {
+        controller = newController;
+        videoPath = path;
+        videoName = result.files.single.name;
+        status = 'Video selected';
+        progress = 0;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Video error: $e')),
+      );
+    }
+  }
+
+  Future<void> autoProcess() async {
+    if (videoPath == null) {
+      await selectVideo();
+      return;
+    }
+
+    // Actual processing engine will be connected next.
+    setState(() {
+      status = 'Processing engine not connected yet';
+    });
+
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+      const SnackBar(
+        content: Text(
+          'Video selected successfully. Processing engine is next.',
+        ),
+      ),
     );
+  }
+
+  @override
+  void dispose() {
+    controller?.dispose();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        backgroundColor: bgColor,
-        titleSpacing: 20,
+        backgroundColor: bg,
         title: const Row(
           children: [
-            Icon(Icons.content_cut, color: accentColor, size: 27),
-            SizedBox(width: 9),
+            Icon(Icons.content_cut, color: purple, size: 29),
+            SizedBox(width: 10),
             Text(
               'CopyCut',
               style: TextStyle(
-                fontSize: 23,
                 fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
+                fontSize: 24,
               ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            onPressed: () => showMessage(
-              context,
-              'Settings coming soon',
-            ),
-            icon: const Icon(Icons.settings_outlined),
+            onPressed: () {
+              showAboutDialog(
+                context: context,
+                applicationName: 'CopyCut',
+                applicationVersion: '1.0.0',
+                applicationLegalese: 'Offline Video Editor',
+              );
+            },
+            icon: const Icon(Icons.info_outline),
           ),
-          const SizedBox(width: 8),
         ],
       ),
       body: SafeArea(
         child: ListView(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(20),
           children: [
+            const SizedBox(height: 12),
             const Text(
-              'Edit your videos.',
+              'One Tap. Automatic Editing.',
+              textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 27,
+                fontSize: 23,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 7),
-            Text(
-              'Create something amazing with CopyCut.',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.55),
-                fontSize: 14,
-              ),
-            ),
-            const SizedBox(height: 25),
-
-            // Upload Video Card
-            Container(
-              padding: const EdgeInsets.all(22),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(22),
-                gradient: const LinearGradient(
-                  colors: [
-                    Color(0xFF38216C),
-                    Color(0xFF19152D),
-                  ],
-                  begin: Alignment.topLeft,
-                  end: Alignment.bottomRight,
-                ),
-                border: Border.all(
-                  color: accentColor.withValues(alpha: 0.35),
-                ),
-              ),
-              child: Column(
-                children: [
-                  Container(
-                    width: 65,
-                    height: 65,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.10),
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.video_library_outlined,
-                      size: 32,
-                      color: Colors.white,
-                    ),
-                  ),
-                  const SizedBox(height: 15),
-                  const Text(
-                    'Start Editing',
-                    style: TextStyle(
-                      fontSize: 21,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(height: 7),
-                  Text(
-                    'Select a video from your gallery',
-                    style: TextStyle(
-                      color: Colors.white.withValues(alpha: 0.65),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 49,
-                    child: FilledButton.icon(
-                      onPressed: () => showMessage(
-                        context,
-                        'Video upload feature is coming next.',
-                      ),
-                      icon: const Icon(Icons.add),
-                      label: const Text('Upload Video'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: accentColor,
-                        foregroundColor: Colors.white,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(13),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 28),
+            const SizedBox(height: 8),
             const Text(
-              'Video Tools',
-              style: TextStyle(
-                fontSize: 19,
-                fontWeight: FontWeight.bold,
-              ),
+              'Your video editing workspace',
+              textAlign: TextAlign.center,
+              style: TextStyle(color: Colors.white54),
             ),
-            const SizedBox(height: 15),
+            const SizedBox(height: 30),
 
-            GridView.count(
-              crossAxisCount: 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 13,
-              crossAxisSpacing: 13,
-              childAspectRatio: 1.25,
-              children: [
-                toolCard(
-                  context,
-                  Icons.auto_fix_high,
-                  'Watermark Remover',
-                  'Remove selected marks',
-                ),
-                toolCard(
-                  context,
-                  Icons.music_note,
-                  'Audio Editor',
-                  'Edit video sound',
-                ),
-                toolCard(
-                  context,
-                  Icons.zoom_in,
-                  'Video Zoom',
-                  'Default 1.01x',
-                ),
-                toolCard(
-                  context,
-                  Icons.movie_edit,
-                  'Video Export',
-                  'MP4 output',
-                ),
-              ],
-            ),
-
-            const SizedBox(height: 25),
             Container(
+              width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: cardColor,
-                borderRadius: BorderRadius.circular(16),
+                color: panel,
+                borderRadius: BorderRadius.circular(22),
+                border: Border.all(
+                  color: purple.withValues(alpha: 0.25),
+                ),
               ),
-              child: const Row(
-                children: [
-                  Icon(
-                    Icons.offline_bolt,
-                    color: Colors.amber,
-                    size: 27,
-                  ),
-                  SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+              child: videoPath == null
+                  ? const Column(
                       children: [
+                        SizedBox(height: 30),
+                        Icon(
+                          Icons.video_library_outlined,
+                          size: 75,
+                          color: purple,
+                        ),
+                        SizedBox(height: 18),
                         Text(
-                          'Offline-first Editing',
+                          'No Video Selected',
                           style: TextStyle(
+                            fontSize: 19,
                             fontWeight: FontWeight.bold,
                           ),
                         ),
-                        SizedBox(height: 4),
+                        SizedBox(height: 8),
                         Text(
-                          'No AI API required.',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: Colors.white54,
+                          'Select a video to begin editing',
+                          style: TextStyle(color: Colors.white54),
+                        ),
+                        SizedBox(height: 30),
+                      ],
+                    )
+                  : Column(
+                      children: [
+                        if (controller != null &&
+                            controller!.value.isInitialized)
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: AspectRatio(
+                              aspectRatio:
+                                  controller!.value.aspectRatio,
+                              child: VideoPlayer(controller!),
+                            ),
+                          ),
+                        const SizedBox(height: 14),
+                        Text(
+                          videoName ?? 'Selected Video',
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
                           ),
                         ),
+                        const SizedBox(height: 10),
+                        if (controller != null)
+                          IconButton.filled(
+                            onPressed: () {
+                              setState(() {
+                                if (controller!.value.isPlaying) {
+                                  controller!.pause();
+                                } else {
+                                  controller!.play();
+                                }
+                              });
+                            },
+                            icon: Icon(
+                              controller!.value.isPlaying
+                                  ? Icons.pause
+                                  : Icons.play_arrow,
+                            ),
+                          ),
                       ],
+                    ),
+            ),
+
+            const SizedBox(height: 25),
+
+            SizedBox(
+              height: 58,
+              child: FilledButton.icon(
+                onPressed: loading ? null : autoProcess,
+                icon: const Icon(Icons.auto_fix_high),
+                label: Text(
+                  videoPath == null
+                      ? 'SELECT VIDEO'
+                      : 'AUTO PROCESS',
+                  style: const TextStyle(
+                    fontSize: 17,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+                style: FilledButton.styleFrom(
+                  backgroundColor: purple,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                ),
+              ),
+            ),
+
+            const SizedBox(height: 25),
+
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                color: panel,
+                borderRadius: BorderRadius.circular(17),
+              ),
+              child: Column(
+                children: [
+                  const Row(
+                    children: [
+                      Icon(
+                        Icons.settings_suggest,
+                        color: purple,
+                      ),
+                      SizedBox(width: 10),
+                      Text(
+                        'Processing Status',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 16,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 17),
+                  LinearProgressIndicator(
+                    value: progress,
+                    backgroundColor: Colors.white12,
+                    color: purple,
+                    minHeight: 7,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(
+                    status,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Colors.white60,
+                      fontSize: 13,
                     ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 25),
+
+            const SizedBox(height: 24),
             const Center(
               child: Text(
                 'CopyCut • Version 1.0.0',
@@ -262,54 +335,5 @@ class HomeScreen extends StatelessWidget {
       ),
     );
   }
-
-  Widget toolCard(
-    BuildContext context,
-    IconData icon,
-    String title,
-    String subtitle,
-  ) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(17),
-      onTap: () => showMessage(
-        context,
-        '$title feature is coming soon.',
-      ),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: cardColor,
-          borderRadius: BorderRadius.circular(17),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.06),
-          ),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, color: accentColor, size: 27),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontWeight: FontWeight.bold,
-                fontSize: 13,
-              ),
-            ),
-            const SizedBox(height: 5),
-            Text(
-              subtitle,
-              style: const TextStyle(
-                color: Colors.white54,
-                fontSize: 10,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }
+
