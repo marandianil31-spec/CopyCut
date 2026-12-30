@@ -6,6 +6,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:video_player/video_player.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'package:ffmpeg_kit_flutter_new_audio/ffmpeg_kit.dart';
+import 'package:ffmpeg_kit_flutter_new_audio/return_code.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -49,14 +53,13 @@ class CopyCutHome extends StatefulWidget {
 
 class _CopyCutHomeState extends State<CopyCutHome> {
   VideoPlayerController? controller;
-  Timer? progressTimer;
 
   String? videoPath;
   String? videoName;
   String status = 'Select a video to begin';
+  String? errorDetails;
 
   bool processing = false;
-  bool polling = false;
   double progress = 0;
 
   Future<void> selectVideo() async {
@@ -71,8 +74,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       }
 
       final path = result.files.single.path!;
-      final newController =
-          VideoPlayerController.file(File(path));
+      final newController = VideoPlayerController.file(File(path));
 
       await newController.initialize();
       await controller?.dispose();
@@ -88,46 +90,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         videoName = result.files.single.name;
         status = 'Video ready';
         progress = 0;
+        errorDetails = null;
       });
     } catch (e) {
-      if (!mounted) return;
-      showMessage('Video selection failed: $e');
-    }
-  }
-
-  void startProgressPolling() {
-    progressTimer?.cancel();
-
-    progressTimer = Timer.periodic(
-      const Duration(milliseconds: 500),
-      (_) => readProgress(),
-    );
-  }
-
-  Future<void> readProgress() async {
-    if (!processing || polling) return;
-
-    polling = true;
-
-    try {
-      final value = await processor.invokeMethod<int>('getProgress');
-
-      if (!mounted || !processing || value == null) return;
-
-      if (value >= 0 && value <= 100) {
-        setState(() {
-          progress = value / 100;
-          status = 'Processing video... $value%';
-        });
-      } else if (progress == 0) {
-        setState(() {
-          status = 'Preparing video...';
-        });
-      }
-    } catch (_) {
-      // Keep waiting for the native progress response.
-    } finally {
-      polling = false;
+      showError('Video selection failed: $e');
     }
   }
 
@@ -139,62 +105,155 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       return;
     }
 
-    if (!File(videoPath!).existsSync()) {
-      showMessage('Original video not found.');
+    final input = File(videoPath!);
+
+    if (!input.existsSync()) {
+      showError('Original video not found.');
       return;
     }
 
     setState(() {
       processing = true;
       progress = 0;
-      status = 'Starting video processing...';
+      status = 'Preparing video...';
+      errorDetails = null;
     });
 
-    startProgressPolling();
+    File? output;
 
     try {
-      final output = await processor.invokeMethod<String>(
-        'processVideo',
-        {'inputPath': videoPath},
+      final directory = await getTemporaryDirectory();
+
+      output = File(
+        '${directory.path}/copycut_${DateTime.now().millisecondsSinceEpoch}.mp4',
       );
 
-      progressTimer?.cancel();
+      final durationMs =
+          controller?.value.duration.inMilliseconds ?? 0;
 
-      if (!mounted) return;
+      // Video stream is copied unchanged.
+      // Audio is decoded and converted to AAC.
+      final arguments = <String>[
+        '-y',
+        '-i',
+        input.path,
+        '-map',
+        '0:v:0',
+        '-map',
+        '0:a?',
+        '-c:v',
+        'copy',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '192k',
+        '-movflags',
+        '+faststart',
+        output.path,
+      ];
 
-      setState(() {
-        processing = false;
-        progress = 1;
-        status = 'Export complete! 100%';
-      });
+      final completer = Completer<void>();
 
-      showMessage('Video saved successfully: $output');
-    } on PlatformException catch (e) {
-      progressTimer?.cancel();
+      await FFmpegKit.executeWithArgumentsAsync(
+        arguments,
+        (session) async {
+          try {
+            final returnCode = await session.getReturnCode();
 
-      if (!mounted) return;
+            if (ReturnCode.isSuccess(returnCode)) {
+              if (!output!.existsSync() ||
+                  output.lengthSync() == 0) {
+                throw Exception('Output video is empty.');
+              }
 
-      setState(() {
-        processing = false;
-        status = 'Processing failed';
-      });
+              if (mounted) {
+                setState(() {
+                  status = 'Saving video...';
+                  progress = 0.95;
+                });
+              }
 
-      showMessage(e.message ?? 'Video export failed');
+              final saved =
+                  await processor.invokeMethod<String>(
+                'saveVideo',
+                {'path': output.path},
+              );
+
+              if (mounted) {
+                setState(() {
+                  processing = false;
+                  progress = 1;
+                  status = 'Export complete! 100%';
+                });
+
+                showMessage(
+                  'Video saved successfully: $saved',
+                );
+              }
+            } else {
+              final logs = await session.getOutput();
+              final failTrace = await session.getFailStackTrace();
+
+              showError(
+                'FFmpeg failed.\n'
+                'Return code: $returnCode\n'
+                '${logs ?? "No FFmpeg logs"}\n'
+                '${failTrace ?? ""}',
+              );
+            }
+          } catch (e) {
+            showError('Export failed: $e');
+          } finally {
+            if (!completer.isCompleted) {
+              completer.complete();
+            }
+          }
+        },
+        (log) {
+          debugPrint(log.getMessage());
+        },
+        (statistics) {
+          if (!mounted || !processing || durationMs <= 0) {
+            return;
+          }
+
+          final currentMs = statistics.getTime();
+          final value =
+              (currentMs / durationMs).clamp(0.0, 0.94);
+
+          setState(() {
+            progress = value;
+            status =
+                'Processing video... ${(value * 100).round()}%';
+          });
+        },
+      );
+
+      await completer.future;
     } catch (e) {
-      progressTimer?.cancel();
-
-      if (!mounted) return;
-
-      setState(() {
-        processing = false;
-        status = 'Processing failed';
-      });
-
-      showMessage('Error: $e');
+      showError('Processing error: $e');
+    } finally {
+      if (output != null && output.existsSync()) {
+        try {
+          await output.delete();
+        } catch (_) {}
+      }
     }
   }
 
+  void showError(String message) {
+    if (!mounted) return;
+
+    setState(() {
+      processing = false;
+      status = 'Processing failed';
+      errorDetails = message;
+    });
+  }
+
   void showMessage(String message) {
+    if (!mounted) return;
+
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(message),
@@ -205,7 +264,6 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   @override
   void dispose() {
-    progressTimer?.cancel();
     controller?.dispose();
     super.dispose();
   }
@@ -234,7 +292,6 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           padding: const EdgeInsets.all(20),
           children: [
             const SizedBox(height: 15),
-
             const Text(
               'One Tap. Automatic Editing.',
               textAlign: TextAlign.center,
@@ -243,9 +300,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 fontWeight: FontWeight.bold,
               ),
             ),
-
             const SizedBox(height: 25),
-
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -320,9 +375,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                       ],
                     ),
             ),
-
             const SizedBox(height: 25),
-
             SizedBox(
               height: 58,
               child: FilledButton.icon(
@@ -351,16 +404,15 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 style: FilledButton.styleFrom(
                   backgroundColor: purple,
                   foregroundColor: Colors.white,
-                  disabledBackgroundColor: purple.withValues(alpha: 0.5),
+                  disabledBackgroundColor:
+                      purple.withValues(alpha: 0.5),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
             ),
-
             const SizedBox(height: 25),
-
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(
@@ -377,9 +429,9 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                     ),
                   ),
                   const SizedBox(height: 18),
-
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    mainAxisAlignment:
+                        MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
                         'Progress',
@@ -395,9 +447,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                       ),
                     ],
                   ),
-
                   const SizedBox(height: 12),
-
                   LinearProgressIndicator(
                     value: processing && progress == 0
                         ? null
@@ -407,9 +457,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                     backgroundColor: Colors.white12,
                     borderRadius: BorderRadius.circular(10),
                   ),
-
                   const SizedBox(height: 14),
-
                   Text(
                     status,
                     textAlign: TextAlign.center,
@@ -418,12 +466,28 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                       fontSize: 13,
                     ),
                   ),
+                  if (errorDetails != null) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: Colors.red.withValues(alpha: 0.12),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: SelectableText(
+                        errorDetails!,
+                        style: const TextStyle(
+                          color: Colors.redAccent,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
-
             const SizedBox(height: 25),
-
             const Center(
               child: Text(
                 'CopyCut • Version 1.0.0',
