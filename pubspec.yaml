@@ -10,9 +10,9 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-
   file_picker: ^10.3.8
   video_player: ^2.9.2
+  path_provider: ^2.1.5
   ffmpeg_kit_flutter_new_audio: ^4.0.2
 
 dev_dependencies:
