@@ -1,5 +1,7 @@
 
+import 'dart:async';
 import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_picker/file_picker.dart';
@@ -14,8 +16,7 @@ const Color bg = Color(0xFF0B0B12);
 const Color panel = Color(0xFF191925);
 const Color purple = Color(0xFF8B5CF6);
 
-const MethodChannel processor =
-    MethodChannel('copycut/processor');
+const MethodChannel processor = MethodChannel('copycut/processor');
 
 class CopyCutApp extends StatelessWidget {
   const CopyCutApp({super.key});
@@ -48,12 +49,14 @@ class CopyCutHome extends StatefulWidget {
 
 class _CopyCutHomeState extends State<CopyCutHome> {
   VideoPlayerController? controller;
+  Timer? progressTimer;
 
   String? videoPath;
   String? videoName;
   String status = 'Select a video to begin';
 
   bool processing = false;
+  bool polling = false;
   double progress = 0;
 
   Future<void> selectVideo() async {
@@ -68,7 +71,6 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       }
 
       final path = result.files.single.path!;
-
       final newController =
           VideoPlayerController.file(File(path));
 
@@ -93,6 +95,42 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     }
   }
 
+  void startProgressPolling() {
+    progressTimer?.cancel();
+
+    progressTimer = Timer.periodic(
+      const Duration(milliseconds: 500),
+      (_) => readProgress(),
+    );
+  }
+
+  Future<void> readProgress() async {
+    if (!processing || polling) return;
+
+    polling = true;
+
+    try {
+      final value = await processor.invokeMethod<int>('getProgress');
+
+      if (!mounted || !processing || value == null) return;
+
+      if (value >= 0 && value <= 100) {
+        setState(() {
+          progress = value / 100;
+          status = 'Processing video... $value%';
+        });
+      } else if (progress == 0) {
+        setState(() {
+          status = 'Preparing video...';
+        });
+      }
+    } catch (_) {
+      // Keep waiting for the native progress response.
+    } finally {
+      polling = false;
+    }
+  }
+
   Future<void> autoProcess() async {
     if (processing) return;
 
@@ -102,34 +140,38 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     }
 
     if (!File(videoPath!).existsSync()) {
-      showMessage('Original video file not found.');
+      showMessage('Original video not found.');
       return;
     }
 
     setState(() {
       processing = true;
       progress = 0;
-      status = 'Preparing video...';
+      status = 'Starting video processing...';
     });
+
+    startProgressPolling();
 
     try {
       final output = await processor.invokeMethod<String>(
         'processVideo',
-        {
-          'inputPath': videoPath,
-        },
+        {'inputPath': videoPath},
       );
+
+      progressTimer?.cancel();
 
       if (!mounted) return;
 
       setState(() {
         processing = false;
         progress = 1;
-        status = 'Video exported successfully!';
+        status = 'Export complete! 100%';
       });
 
-      showMessage('Saved successfully: $output');
+      showMessage('Video saved successfully: $output');
     } on PlatformException catch (e) {
+      progressTimer?.cancel();
+
       if (!mounted) return;
 
       setState(() {
@@ -137,8 +179,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         status = 'Processing failed';
       });
 
-      showMessage(e.message ?? 'Video processing failed');
+      showMessage(e.message ?? 'Video export failed');
     } catch (e) {
+      progressTimer?.cancel();
+
       if (!mounted) return;
 
       setState(() {
@@ -161,6 +205,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   @override
   void dispose() {
+    progressTimer?.cancel();
     controller?.dispose();
     super.dispose();
   }
@@ -177,8 +222,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
             Text(
               'CopyCut',
               style: TextStyle(
-                fontWeight: FontWeight.bold,
                 fontSize: 24,
+                fontWeight: FontWeight.bold,
               ),
             ),
           ],
@@ -227,6 +272,11 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                             fontWeight: FontWeight.bold,
                           ),
                         ),
+                        SizedBox(height: 8),
+                        Text(
+                          'Select a video to begin',
+                          style: TextStyle(color: Colors.white54),
+                        ),
                         SizedBox(height: 35),
                       ],
                     )
@@ -263,7 +313,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                             controller?.value.isPlaying == true
                                 ? Icons.pause_circle
                                 : Icons.play_circle,
-                            size: 40,
+                            size: 42,
                             color: purple,
                           ),
                         ),
@@ -279,8 +329,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 onPressed: processing ? null : autoProcess,
                 icon: processing
                     ? const SizedBox(
-                        height: 20,
                         width: 20,
+                        height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
                           color: Colors.white,
@@ -294,15 +344,14 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                           ? 'SELECT VIDEO'
                           : 'AUTO PROCESS',
                   style: const TextStyle(
-                    fontWeight: FontWeight.bold,
                     fontSize: 17,
+                    fontWeight: FontWeight.bold,
                   ),
                 ),
                 style: FilledButton.styleFrom(
                   backgroundColor: purple,
-                  disabledBackgroundColor:
-                      purple.withValues(alpha: 0.5),
                   foregroundColor: Colors.white,
+                  disabledBackgroundColor: purple.withValues(alpha: 0.5),
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(16),
                   ),
@@ -327,26 +376,53 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                       fontSize: 17,
                     ),
                   ),
-                  const SizedBox(height: 16),
-                  LinearProgressIndicator(
-                    value: processing ? null : progress,
-                    backgroundColor: Colors.white12,
-                    color: purple,
-                    minHeight: 7,
+                  const SizedBox(height: 18),
+
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'Progress',
+                        style: TextStyle(color: Colors.white60),
+                      ),
+                      Text(
+                        '${(progress * 100).round()}%',
+                        style: const TextStyle(
+                          color: purple,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 18,
+                        ),
+                      ),
+                    ],
                   ),
+
                   const SizedBox(height: 12),
+
+                  LinearProgressIndicator(
+                    value: processing && progress == 0
+                        ? null
+                        : progress,
+                    minHeight: 9,
+                    color: purple,
+                    backgroundColor: Colors.white12,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+
+                  const SizedBox(height: 14),
+
                   Text(
                     status,
                     textAlign: TextAlign.center,
                     style: const TextStyle(
                       color: Colors.white60,
+                      fontSize: 13,
                     ),
                   ),
                 ],
               ),
             ),
 
-            const SizedBox(height: 20),
+            const SizedBox(height: 25),
 
             const Center(
               child: Text(
