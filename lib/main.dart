@@ -210,6 +210,67 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     return filters.join(',');
   }
 
+  Future<void> checkDelogoFilter() async {
+    if (processing) return;
+    if (videoPath == null) {
+      showError('Select your own test video first.');
+      return;
+    }
+
+    setState(() {
+      processing = true;
+      status = 'Checking FFmpeg delogo filter...';
+      errorDetails = null;
+    });
+
+    try {
+      final arguments = <String>[
+        '-hide_banner',
+        '-i',
+        videoPath!,
+        '-vf',
+        'delogo=x=0:y=0:w=16:h=16:show=0',
+        '-frames:v',
+        '1',
+        '-an',
+        '-f',
+        'null',
+        '-',
+      ];
+
+      final completer = Completer<void>();
+      await FFmpegKit.executeWithArgumentsAsync(
+        arguments,
+        (session) async {
+          final returnCode = await session.getReturnCode();
+          final logs = await session.getAllLogsAsString();
+          if (!mounted) {
+            completer.complete();
+            return;
+          }
+          setState(() {
+            status = ReturnCode.isSuccess(returnCode)
+                ? 'DELOGO FILTER AVAILABLE'
+                : 'DELOGO FILTER TEST FAILED';
+            errorDetails = ReturnCode.isSuccess(returnCode)
+                ? null
+                : (logs ?? 'No FFmpeg log was returned.');
+            processing = false;
+          });
+          completer.complete();
+        },
+      );
+      await completer.future;
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        processing = false;
+        status = 'DELOGO FILTER TEST FAILED';
+        errorDetails = e.toString();
+      });
+    }
+  }
+
   Future<void> autoProcess() async {
     if (processing) return;
 
@@ -532,6 +593,12 @@ class _CopyCutHomeState extends State<CopyCutHome> {
             ),
             const SizedBox(height: 16),
             if (videoPath != null) ...[
+              OutlinedButton.icon(
+                onPressed: processing ? null : checkDelogoFilter,
+                icon: const Icon(Icons.science_outlined),
+                label: const Text('TEST DELOGO FILTER'),
+              ),
+
               OutlinedButton.icon(
                 onPressed: processing
                     ? null
