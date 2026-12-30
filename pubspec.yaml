@@ -1,6 +1,6 @@
 
 name: copycut
-description: CopyCut Offline Video Editor
+description: CopyCut - Offline Video Editor
 publish_to: 'none'
 
 version: 1.0.0+2
@@ -11,12 +11,17 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  file_picker: ^8.1.7
+
+  # Video Selection
+  file_picker: ^10.3.8
+
+  # Video Preview
   video_player: ^2.9.2
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
+
   flutter_lints: ^5.0.0
 
 flutter:
