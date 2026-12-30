@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout Repository
         uses: actions/checkout@v4
 
       - name: Setup Java
@@ -41,15 +41,16 @@ jobs:
             "platforms;android-36" \
             "build-tools;36.0.0"
 
-      - name: Configure Android Dependencies
+      - name: Configure Android Gradle
         run: |
           python3 - <<'PY'
           from pathlib import Path
           import re
 
           p = Path("android/app/build.gradle.kts")
+
           if not p.exists():
-              raise SystemExit("Gradle file not found")
+              raise SystemExit("build.gradle.kts not found")
 
           s = p.read_text()
 
@@ -60,10 +61,9 @@ jobs:
           )
 
           if "compileSdk = 36" not in s:
-              raise SystemExit("Could not set Compile SDK 36")
+              raise SystemExit("Compile SDK 36 configuration failed")
 
-          if "media3-transformer" not in s:
-              s += """
+          s += """
 
           dependencies {
               implementation("androidx.media3:media3-transformer:1.11.1")
@@ -73,6 +73,7 @@ jobs:
           """
 
           p.write_text(s)
+          print("Android Gradle configured")
           PY
 
       - name: Create Native Video Engine
@@ -93,7 +94,7 @@ jobs:
           import androidx.media3.common.MediaItem
           import androidx.media3.common.MimeTypes
           import androidx.media3.common.util.UnstableApi
-          import androidx.media3.effect.Effects
+          import androidx.media3.transformer.Effects
           import androidx.media3.effect.ScaleAndRotateTransformation
           import androidx.media3.transformer.Composition
           import androidx.media3.transformer.EditedMediaItem
@@ -126,107 +127,145 @@ jobs:
                       }
 
                       if (activeTransformer != null) {
-                          result.error("BUSY", "Processing already running", null)
+                          result.error(
+                              "BUSY",
+                              "Video processing already running",
+                              null
+                          )
                           return@setMethodCallHandler
                       }
 
-                      val inputPath = call.argument<String>("inputPath")
+                      val inputPath =
+                          call.argument<String>("inputPath")
+
                       if (inputPath.isNullOrBlank()) {
-                          result.error("NO_INPUT", "Missing video path", null)
+                          result.error(
+                              "NO_INPUT",
+                              "Video path is missing",
+                              null
+                          )
                           return@setMethodCallHandler
                       }
 
-                      val input = File(inputPath)
-                      if (!input.exists()) {
-                          result.error("FILE_NOT_FOUND", "Video not found", null)
+                      val inputFile = File(inputPath)
+
+                      if (!inputFile.exists()) {
+                          result.error(
+                              "FILE_NOT_FOUND",
+                              "Selected video not found",
+                              null
+                          )
                           return@setMethodCallHandler
                       }
 
-                      val output = File(
+                      val outputFile = File(
                           cacheDir,
                           "copycut_${System.currentTimeMillis()}.mp4"
                       )
 
                       try {
-                          val scale = ScaleAndRotateTransformation.Builder()
-                              .setScale(1.01f, 1.01f)
-                              .build()
+                          val scaleEffect =
+                              ScaleAndRotateTransformation.Builder()
+                                  .setScale(1.01f, 1.01f)
+                                  .build()
 
-                          val edited = EditedMediaItem.Builder(
-                              MediaItem.fromUri(Uri.fromFile(input))
-                          ).setEffects(
-                              Effects(emptyList(), listOf(scale))
-                          ).build()
+                          val effects = Effects(
+                              emptyList(),
+                              listOf(scaleEffect)
+                          )
+
+                          val editedItem =
+                              EditedMediaItem.Builder(
+                                  MediaItem.fromUri(
+                                      Uri.fromFile(inputFile)
+                                  )
+                              )
+                                  .setEffects(effects)
+                                  .build()
+
+                          val transformer =
+                              Transformer.Builder(this)
+                                  .setVideoMimeType(MimeTypes.VIDEO_H264)
+                                  .setAudioMimeType(MimeTypes.AUDIO_AAC)
+                                  .addListener(
+                                      object : Transformer.Listener {
+
+                                          override fun onCompleted(
+                                              composition: Composition,
+                                              exportResult: ExportResult
+                                          ) {
+                                              activeTransformer = null
+
+                                              Thread {
+                                                  try {
+                                                      val saved =
+                                                          saveVideo(outputFile)
+
+                                                      outputFile.delete()
+
+                                                      runOnUiThread {
+                                                          pendingResult?.success(saved)
+                                                          pendingResult = null
+                                                      }
+                                                  } catch (e: Exception) {
+                                                      outputFile.delete()
+
+                                                      runOnUiThread {
+                                                          pendingResult?.error(
+                                                              "SAVE_FAILED",
+                                                              e.message,
+                                                              null
+                                                          )
+                                                          pendingResult = null
+                                                      }
+                                                  }
+                                              }.start()
+                                          }
+
+                                          override fun onError(
+                                              composition: Composition,
+                                              exportResult: ExportResult,
+                                              exportException: ExportException
+                                          ) {
+                                              activeTransformer = null
+                                              outputFile.delete()
+
+                                              pendingResult?.error(
+                                                  "EXPORT_FAILED",
+                                                  exportException.message,
+                                                  null
+                                              )
+                                              pendingResult = null
+                                          }
+                                      }
+                                  )
+                                  .build()
 
                           pendingResult = result
-
-                          val transformer = Transformer.Builder(this)
-                              .setVideoMimeType(MimeTypes.VIDEO_H264)
-                              .setAudioMimeType(MimeTypes.AUDIO_AAC)
-                              .addListener(object : Transformer.Listener {
-
-                                  override fun onCompleted(
-                                      composition: Composition,
-                                      exportResult: ExportResult
-                                  ) {
-                                      activeTransformer = null
-
-                                      Thread {
-                                          try {
-                                              val saved = saveVideo(output)
-                                              output.delete()
-
-                                              runOnUiThread {
-                                                  pendingResult?.success(saved)
-                                                  pendingResult = null
-                                              }
-                                          } catch (e: Exception) {
-                                              output.delete()
-                                              runOnUiThread {
-                                                  pendingResult?.error(
-                                                      "SAVE_FAILED",
-                                                      e.message,
-                                                      null
-                                                  )
-                                                  pendingResult = null
-                                              }
-                                          }
-                                      }.start()
-                                  }
-
-                                  override fun onError(
-                                      composition: Composition,
-                                      exportResult: ExportResult,
-                                      exportException: ExportException
-                                  ) {
-                                      activeTransformer = null
-                                      output.delete()
-
-                                      pendingResult?.error(
-                                          "EXPORT_FAILED",
-                                          exportException.message,
-                                          null
-                                      )
-                                      pendingResult = null
-                                  }
-                              })
-                              .build()
-
                           activeTransformer = transformer
-                          transformer.start(edited, output.absolutePath)
+
+                          transformer.start(
+                              editedItem,
+                              outputFile.absolutePath
+                          )
 
                       } catch (e: Exception) {
                           activeTransformer = null
                           pendingResult = null
-                          output.delete()
-                          result.error("START_FAILED", e.message, null)
+                          outputFile.delete()
+
+                          result.error(
+                              "START_FAILED",
+                              e.message,
+                              null
+                          )
                       }
                   }
               }
 
               private fun saveVideo(source: File): String {
                   if (!source.exists()) {
-                      throw Exception("Exported file not found")
+                      throw Exception("Exported video not found")
                   }
 
                   val values = ContentValues().apply {
@@ -244,7 +283,10 @@ jobs:
                               MediaStore.Video.Media.RELATIVE_PATH,
                               Environment.DIRECTORY_MOVIES + "/CopyCut"
                           )
-                          put(MediaStore.Video.Media.IS_PENDING, 1)
+                          put(
+                              MediaStore.Video.Media.IS_PENDING,
+                              1
+                          )
                       }
                   }
 
@@ -254,20 +296,30 @@ jobs:
                   ) ?: throw Exception("Could not create output video")
 
                   try {
-                      contentResolver.openOutputStream(uri)?.use { out ->
+                      contentResolver.openOutputStream(uri)?.use { output ->
                           FileInputStream(source).use { input ->
-                              input.copyTo(out)
+                              input.copyTo(output)
                           }
-                      } ?: throw Exception("Could not save output")
+                      } ?: throw Exception("Could not open output stream")
 
                       if (Build.VERSION.SDK_INT >= 29) {
-                          val done = ContentValues().apply {
-                              put(MediaStore.Video.Media.IS_PENDING, 0)
+                          val update = ContentValues().apply {
+                              put(
+                                  MediaStore.Video.Media.IS_PENDING,
+                                  0
+                              )
                           }
-                          contentResolver.update(uri, done, null, null)
+
+                          contentResolver.update(
+                              uri,
+                              update,
+                              null,
+                              null
+                          )
                       }
 
                       return uri.toString()
+
                   } catch (e: Exception) {
                       contentResolver.delete(uri, null, null)
                       throw e
@@ -276,8 +328,16 @@ jobs:
           }
           KOTLIN
 
+          echo "Native Video Engine created"
+
+      - name: Verify Native Engine
+        run: |
           test -f android/app/src/main/kotlin/com/marandiinfotech/copycut/MainActivity.kt
-          echo "Native engine file created successfully"
+          grep -q "androidx.media3.transformer.Effects" \
+            android/app/src/main/kotlin/com/marandiinfotech/copycut/MainActivity.kt
+          grep -q "processVideo" \
+            android/app/src/main/kotlin/com/marandiinfotech/copycut/MainActivity.kt
+          echo "Native Engine verification successful"
 
       - name: Get Flutter Dependencies
         run: flutter pub get
