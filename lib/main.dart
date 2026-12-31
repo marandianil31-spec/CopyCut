@@ -181,94 +181,30 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       selectingWatermark = false;
     });
 
-    showMessage('Watermark area selected.');
+    showMessage('Logo blur area selected.');
   }
 
   String buildVideoFilter() {
-    final filters = <String>[];
-
-    if (watermarkRect != null) {
-      final size = controller!.value.size;
-
-      int x = (watermarkRect!.left * size.width).round();
-      int y = (watermarkRect!.top * size.height).round();
-      int w = (watermarkRect!.width * size.width).round();
-      int h = (watermarkRect!.height * size.height).round();
-
-      x = (x ~/ 2) * 2;
-      y = (y ~/ 2) * 2;
-      w = math.max(2, (w ~/ 2) * 2);
-      h = math.max(2, (h ~/ 2) * 2);
-
-      filters.add('delogo=x=$x:y=$y:w=$w:h=$h:show=0');
-    }
-
     // A subtle 1.01x center zoom, keeping the output frame dimensions.
-    filters.add('scale=iw*1.01:ih*1.01');
-    filters.add('crop=trunc(iw/1.01/2)*2:trunc(ih/1.01/2)*2');
+    const zoom = 'scale=iw*1.01:ih*1.01,crop=trunc(iw/1.01/2)*2:trunc(ih/1.01/2)*2';
 
-    return filters.join(',');
-  }
+    if (watermarkRect == null) return zoom;
 
-  Future<void> checkDelogoFilter() async {
-    if (processing) return;
-    if (videoPath == null) {
-      showError('Select your own test video first.');
-      return;
-    }
+    final size = controller!.value.size;
+    int x = (watermarkRect!.left * size.width).round();
+    int y = (watermarkRect!.top * size.height).round();
+    int w = (watermarkRect!.width * size.width).round();
+    int h = (watermarkRect!.height * size.height).round();
 
-    setState(() {
-      processing = true;
-      status = 'Checking FFmpeg delogo filter...';
-      errorDetails = null;
-    });
+    x = (x ~/ 2) * 2;
+    y = (y ~/ 2) * 2;
+    w = math.max(2, (w ~/ 2) * 2);
+    h = math.max(2, (h ~/ 2) * 2);
 
-    try {
-      final arguments = <String>[
-        '-hide_banner',
-        '-i',
-        videoPath!,
-        '-vf',
-        'delogo=x=0:y=0:w=16:h=16:show=0',
-        '-frames:v',
-        '1',
-        '-an',
-        '-f',
-        'null',
-        '-',
-      ];
-
-      final completer = Completer<void>();
-      await FFmpegKit.executeWithArgumentsAsync(
-        arguments,
-        (session) async {
-          final returnCode = await session.getReturnCode();
-          final logs = await session.getAllLogsAsString();
-          if (!mounted) {
-            completer.complete();
-            return;
-          }
-          setState(() {
-            status = ReturnCode.isSuccess(returnCode)
-                ? 'DELOGO FILTER AVAILABLE'
-                : 'DELOGO FILTER TEST FAILED';
-            errorDetails = ReturnCode.isSuccess(returnCode)
-                ? null
-                : (logs ?? 'No FFmpeg log was returned.');
-            processing = false;
-          });
-          completer.complete();
-        },
-      );
-      await completer.future;
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        processing = false;
-        status = 'DELOGO FILTER TEST FAILED';
-        errorDetails = e.toString();
-      });
-    }
+    // Blur only the selected logo rectangle, then place it over the original.
+    return '[0:v]split[base][patch];'
+        '[patch]crop=$w:$h:$x:$y,boxblur=12:2[blurred];'
+        '[base][blurred]overlay=$x:$y,$zoom[vout]';
   }
 
   Future<void> autoProcess() async {
@@ -286,7 +222,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     }
 
     if (selectingWatermark) {
-      showError('Finish watermark selection first.');
+      showError('Finish logo area selection first.');
       return;
     }
 
@@ -312,10 +248,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-i',
         input.path,
         '-map',
-        '0:v:0',
+        watermarkRect == null ? '0:v:0' : '[vout]',
         '-map',
         '0:a?',
-        '-vf',
+        watermarkRect == null ? '-vf' : '-filter_complex',
         buildVideoFilter(),
         '-c:v',
         'mpeg4',
@@ -594,12 +530,6 @@ class _CopyCutHomeState extends State<CopyCutHome> {
             const SizedBox(height: 16),
             if (videoPath != null) ...[
               OutlinedButton.icon(
-                onPressed: processing ? null : checkDelogoFilter,
-                icon: const Icon(Icons.science_outlined),
-                label: const Text('TEST DELOGO FILTER'),
-              ),
-
-              OutlinedButton.icon(
                 onPressed: processing
                     ? null
                     : () {
@@ -614,14 +544,14 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 label: Text(
                   selectingWatermark
                       ? 'CANCEL SELECTION'
-                      : 'SELECT WATERMARK AREA',
+                      : 'SELECT LOGO AREA TO BLUR',
                 ),
               ),
               if (selectingWatermark)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
                   child: Text(
-                    'Drag your finger around the watermark area.',
+                    'Drag your finger around the logo you want to blur.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: Colors.orangeAccent),
                   ),
@@ -632,7 +562,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                     setState(() => watermarkRect = null);
                   },
                   icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear selected area'),
+                  label: const Text('Clear logo selection'),
                 ),
             ],
             const SizedBox(height: 18),
