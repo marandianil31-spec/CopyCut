@@ -39,8 +39,11 @@ jobs:
           mkdir -p android/app/src/main/assets
           curl --fail --location --retry 3 \
             "https://tfhub.dev/google/lite-model/yamnet/classification/tflite/1?lite-format=tflite" \
-            --output android/app/src/main/assets/yamnet_classification.tflite
-          test -s android/app/src/main/assets/yamnet_classification.tflite
+            --output /tmp/yamnet_download.zip
+          unzip -o /tmp/yamnet_download.zip -d /tmp/yamnet_model
+          MODEL="$(find /tmp/yamnet_model -type f -name '*.tflite' | head -n 1)"
+          test -n "$MODEL"
+          cp "$MODEL" android/app/src/main/assets/yamnet_classification.tflite
           file android/app/src/main/assets/yamnet_classification.tflite
           ls -lh android/app/src/main/assets/yamnet_classification.tflite
 
@@ -48,29 +51,20 @@ jobs:
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          import re
 
           p = Path("android/app/build.gradle.kts")
           s = p.read_text()
-          s = re.sub(
-              r'compileSdk\\s*=\\s*flutter\\.compileSdkVersion',
-              'compileSdk = 36',
-              s
-          )
-          s = re.sub(
-              r'minSdk\\s*=\\s*flutter\\.minSdkVersion',
-              'minSdk = 24',
-              s
-          )
+          s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
+          s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
           if "tensorflow-lite-task-audio" not in s:
-              s, count = re.subn(
-                  r'dependencies\\s*\\{',
-                  'dependencies {\\n    implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")',
-                  s,
-                  count=1
+              marker = "dependencies {"
+              if marker not in s:
+                  raise SystemExit("Gradle dependencies block not found")
+              s = s.replace(
+                  marker,
+                  marker + '\\n    implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")',
+                  1
               )
-              if count != 1:
-                  raise SystemExit("Could not add TensorFlow Lite Audio dependency")
           p.write_text(s)
           print("Configured TensorFlow Lite Task Audio 0.4.4")
           PY
