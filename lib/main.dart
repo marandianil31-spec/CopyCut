@@ -269,22 +269,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   Future<void> autoProcess() async {
     if (processing) return;
-
-    if (videoPath == null) {
-      await selectVideo();
-      return;
-    }
-
+    if (videoPath == null) { await selectVideo(); return; }
     final input = File(videoPath!);
-    if (!input.existsSync()) {
-      showError('Original video not found.');
-      return;
-    }
-
-    if (selectingWatermark) {
-      showError('Finish logo area selection first.');
-      return;
-    }
+    if (!input.existsSync()) { showError('Original video not found.'); return; }
+    if (selectingWatermark) { showError('Finish logo area selection first.'); return; }
 
     setState(() {
       processing = true;
@@ -294,118 +282,107 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     });
 
     File? output;
+    _cancelRequested = false;
+    _activeSessionId = null;
 
     try {
+      await processor.invokeMethod('startProcessingService', {
+        'progress': 0,
+        'status': 'Preparing video',
+      });
       final directory = await getTemporaryDirectory();
-      output = File(
-        '${directory.path}/copycut_${DateTime.now().millisecondsSinceEpoch}.mp4',
-      );
-
+      output = File(directory.path + '/copycut_' +
+          DateTime.now().millisecondsSinceEpoch.toString() + '.mp4');
       final durationMs = controller?.value.duration.inMilliseconds ?? 0;
-
       final arguments = <String>[
-        '-y',
-        '-i',
-        input.path,
-        '-map',
-        watermarkRect == null ? '0:v:0' : '[vout]',
-        '-map',
-        '0:a?',
+        '-y', '-i', input.path,
+        '-map', watermarkRect == null ? '0:v:0' : '[vout]',
+        '-map', '0:a?',
         watermarkRect == null ? '-vf' : '-filter_complex',
         buildVideoFilter(),
-        '-c:v',
-        'mpeg4',
-        '-q:v',
-        '3',
-        '-c:a',
-        'aac',
-        '-b:a',
-        '192k',
+        '-c:v', 'mpeg4', '-q:v', '3',
+        '-c:a', 'aac', '-b:a', '192k',
         '-af',
         [
-          'volume=${audioVolume.toStringAsFixed(2)}',
+          'volume=' + audioVolume.toStringAsFixed(2),
           if (echoEnabled) 'aecho=0.8:0.88:60:0.20',
           if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
-            'volume=enable=between(t,${double.tryParse(muteStart) ?? 0},${double.tryParse(muteEnd) ?? 0}):volume=0',
+            'volume=enable=between(t,' + (double.tryParse(muteStart) ?? 0).toString() +
+            ',' + (double.tryParse(muteEnd) ?? 0).toString() + '):volume=0',
         ].join(','),
-        '-movflags',
-        '+faststart',
-        output.path,
+        '-movflags', '+faststart', output.path,
       ];
 
       final completer = Completer<void>();
-
-      await FFmpegKit.executeWithArgumentsAsync(
+      final ffmpegSession = await FFmpegKit.executeWithArgumentsAsync(
         arguments,
         (session) async {
           try {
             final returnCode = await session.getReturnCode();
-
             if (ReturnCode.isSuccess(returnCode)) {
               if (!output!.existsSync() || output.lengthSync() == 0) {
                 throw Exception('Output video is empty.');
               }
-
               if (mounted) {
-                setState(() {
-                  status = 'Saving video...';
-                  progress = 0.95;
-                });
+                setState(() { status = 'Saving video...'; progress = 0.95; });
               }
-
+              await processor.invokeMethod('updateProcessingService', {
+                'progress': 95, 'status': 'Saving video',
+              });
               final saved = await processor.invokeMethod<String>(
-                'saveVideo',
-                {'path': output.path},
+                'saveVideo', {'path': output.path},
               );
-
               if (mounted) {
                 setState(() {
                   processing = false;
                   progress = 1;
                   status = 'Export complete! 100%';
                 });
-                showMessage('Video saved successfully: $saved');
+                showMessage('Video saved successfully: ' + (saved ?? 'Gallery'));
+              }
+            } else if (_cancelRequested || ReturnCode.isCancel(returnCode)) {
+              if (mounted) {
+                setState(() {
+                  processing = false;
+                  progress = 0;
+                  status = 'Processing cancelled';
+                });
               }
             } else {
               final logs = await session.getOutput();
               final failTrace = await session.getFailStackTrace();
-              showError(
-                'FFmpeg failed.\n'
-                'Return code: $returnCode\n'
-                '${logs ?? "No FFmpeg logs"}\n'
-                '${failTrace ?? ""}',
-              );
+              showError('FFmpeg failed.\\nReturn code: ' + returnCode.toString() +
+                  '\\n' + (logs ?? 'No FFmpeg logs') + '\\n' + (failTrace ?? ''));
             }
           } catch (e) {
-            showError('Export failed: $e');
+            showError('Export failed: ' + e.toString());
           } finally {
             if (!completer.isCompleted) completer.complete();
           }
         },
-        (log) {
-          debugPrint(log.getMessage());
-        },
+        (log) { debugPrint(log.getMessage()); },
         (statistics) {
           if (!mounted || !processing || durationMs <= 0) return;
-
-          final currentMs = statistics.getTime();
-          final value = (currentMs / durationMs).clamp(0.0, 0.94);
-
+          final value = (statistics.getTime() / durationMs).clamp(0.0, 0.94);
           setState(() {
             progress = value;
-            status = 'Processing video... ${(value * 100).round()}%';
+            status = 'Processing video... ' + (value * 100).round().toString() + '%';
+          });
+          processor.invokeMethod('updateProcessingService', {
+            'progress': (value * 100).round(), 'status': 'Processing video',
           });
         },
       );
-
-      _activeSessionId = ffmpegSession.getSessionId();\n      if (_cancelRequested) {\n        await FFmpegKit.cancel(_activeSessionId);\n      }\n      await completer.future;
+      _activeSessionId = ffmpegSession.getSessionId();
+      if (_cancelRequested) await FFmpegKit.cancel(_activeSessionId);
+      await completer.future;
     } catch (e) {
-      showError('Processing error: $e');
+      showError('Processing error: ' + e.toString());
     } finally {
+      _activeSessionId = null;
+      try { await processor.invokeMethod('stopProcessingService'); } catch (_) {}
       if (output != null && output.existsSync()) {
-        try {
-          await output.delete();
-        } catch (_) {}
+        try { await output.delete(); } catch (_) {}
       }
     }
   }
