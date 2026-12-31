@@ -64,6 +64,13 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   double progress = 0;
 
   Rect? watermarkRect;
+  final List<Rect> effectRects = [];
+  bool mosaicMode = false;
+  bool echoEnabled = true;
+  double audioVolume = 1.0;
+  String muteStart = '';
+  String muteEnd = '';
+  String audioAnalysis = '';
   Offset? dragStart;
   Offset? dragCurrent;
 
@@ -93,6 +100,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         status = 'Video ready';
         progress = 0;
         watermarkRect = null;
+        effectRects.clear();
         selectingWatermark = false;
         dragStart = null;
         dragCurrent = null;
@@ -179,32 +187,65 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       dragStart = null;
       dragCurrent = null;
       selectingWatermark = false;
+      if (watermarkRect != null) effectRects.add(watermarkRect!);
     });
 
-    showMessage('Logo blur area selected.');
+    showMessage('Effect area added.');
   }
 
   String buildVideoFilter() {
-    // A subtle 1.01x center zoom, keeping the output frame dimensions.
     const zoom = 'scale=iw*1.01:ih*1.01,crop=trunc(iw/1.01/2)*2:trunc(ih/1.01/2)*2';
-
-    if (watermarkRect == null) return zoom;
+    if (effectRects.isEmpty) return zoom;
 
     final size = controller!.value.size;
-    int x = (watermarkRect!.left * size.width).round();
-    int y = (watermarkRect!.top * size.height).round();
-    int w = (watermarkRect!.width * size.width).round();
-    int h = (watermarkRect!.height * size.height).round();
+    final count = effectRects.length;
+    final outputs = StringBuffer('[0:v]split=${count + 1}[base0]');
+    for (var i = 0; i < count; i++) {
+      outputs.write('[patch$i]');
+    }
+    outputs.write(';');
 
-    x = (x ~/ 2) * 2;
-    y = (y ~/ 2) * 2;
-    w = math.max(2, (w ~/ 2) * 2);
-    h = math.max(2, (h ~/ 2) * 2);
+    for (var i = 0; i < count; i++) {
+      final r = effectRects[i];
+      final x = math.max(0, ((r.left * size.width).round() ~/ 2) * 2);
+      final y = math.max(0, ((r.top * size.height).round() ~/ 2) * 2);
+      final w = math.max(2, ((r.width * size.width).round() ~/ 2) * 2);
+      final h = math.max(2, ((r.height * size.height).round() ~/ 2) * 2);
+      final effect = mosaicMode
+          ? 'scale=iw/12:ih/12:flags=neighbor,scale=iw*12:ih*12:flags=neighbor'
+          : 'boxblur=12:2';
+      outputs.write('[patch$i]crop=$w:$h:$x:$y,$effect[fx$i];');
+      outputs.write('[base$i][fx$i]overlay=$x:$y[base${i + 1}];');
+    }
+    outputs.write('[base$count]$zoom[vout]');
+    return outputs.toString();
+  }
 
-    // Blur only the selected logo rectangle, then place it over the original.
-    return '[0:v]split[base][patch];'
-        '[patch]crop=$w:$h:$x:$y,boxblur=12:2[blurred];'
-        '[base][blurred]overlay=$x:$y,$zoom[vout]';
+  Future<void> analyzeSilence() async {
+    if (videoPath == null || processing) return;
+    setState(() => audioAnalysis = 'Checking audio for silent sections...');
+    try {
+      final args = [
+        '-i', videoPath!,
+        '-af', 'silencedetect=noise=-35dB:d=0.5',
+        '-f', 'null', '-'
+      ];
+      final session = await FFmpegKit.executeWithArguments(args);
+      final output = await session.getOutput() ?? '';
+      final matches = RegExp(r'silence_start:.*|silence_end:.*')
+          .allMatches(output)
+          .map((m) => m.group(0)!)
+          .join('\\n');
+      if (!mounted) return;
+      setState(() {
+        audioAnalysis = matches.isEmpty
+            ? 'No silent sections detected at -35 dB threshold.'
+            : 'Silent sections found:\\n$matches';
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => audioAnalysis = 'Audio analysis failed: $e');
+    }
   }
 
   Future<void> autoProcess() async {
@@ -262,7 +303,12 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-b:a',
         '192k',
         '-af',
-        'aecho=0.8:0.88:60:0.20',
+        [
+          'volume=${audioVolume.toStringAsFixed(2)}',
+          if (echoEnabled) 'aecho=0.8:0.88:60:0.20',
+          if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
+            'volume=enable=between(t,${double.tryParse(muteStart) ?? 0},${double.tryParse(muteEnd) ?? 0}):volume=0',
+        ].join(','),
         '-movflags',
         '+faststart',
         output.path,
@@ -391,6 +437,21 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                   child: VideoPlayer(controller!),
                 ),
               ),
+              for (final selected in effectRects)
+                Positioned(
+                  left: rect.left + selected.left * rect.width,
+                  top: rect.top + selected.top * rect.height,
+                  width: selected.width * rect.width,
+                  height: selected.height * rect.height,
+                  child: IgnorePointer(
+                    child: Container(
+                      decoration: BoxDecoration(
+                        border: Border.all(color: Colors.greenAccent, width: 2),
+                        color: Colors.greenAccent.withValues(alpha: 0.12),
+                      ),
+                    ),
+                  ),
+                ),
               if (watermarkRect != null)
                 Positioned(
                   left: rect.left + watermarkRect!.left * rect.width,
@@ -529,41 +590,79 @@ class _CopyCutHomeState extends State<CopyCutHome> {
             ),
             const SizedBox(height: 16),
             if (videoPath != null) ...[
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mosaic effect (off = blur)'),
+                value: mosaicMode,
+                onChanged: processing ? null : (v) => setState(() => mosaicMode = v),
+              ),
+              Text('Effect areas selected: ${effectRects.length}'),
               OutlinedButton.icon(
-                onPressed: processing
-                    ? null
-                    : () {
-                        setState(() {
-                          selectingWatermark = !selectingWatermark;
-                          watermarkRect = null;
-                          dragStart = null;
-                          dragCurrent = null;
-                        });
-                      },
+                onPressed: processing ? null : () {
+                  setState(() {
+                    selectingWatermark = !selectingWatermark;
+                    watermarkRect = null;
+                    dragStart = null;
+                    dragCurrent = null;
+                  });
+                },
                 icon: const Icon(Icons.crop_free),
-                label: Text(
-                  selectingWatermark
-                      ? 'CANCEL SELECTION'
-                      : 'SELECT LOGO AREA TO BLUR',
-                ),
+                label: Text(selectingWatermark ? 'CANCEL SELECTION' : 'ADD BLUR / MOSAIC AREA'),
               ),
               if (selectingWatermark)
                 const Padding(
                   padding: EdgeInsets.only(top: 8),
-                  child: Text(
-                    'Drag your finger around the logo you want to blur.',
+                  child: Text('Drag around a logo or area. Tap ADD AREA again to finish each selection.',
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.orangeAccent),
-                  ),
+                    style: TextStyle(color: Colors.orangeAccent)),
                 ),
-              if (watermarkRect != null)
-                TextButton.icon(
-                  onPressed: () {
-                    setState(() => watermarkRect = null);
-                  },
-                  icon: const Icon(Icons.delete_outline),
-                  label: const Text('Clear logo selection'),
-                ),
+              TextButton.icon(
+                onPressed: processing || effectRects.isEmpty ? null : () {
+                  setState(() { effectRects.clear(); watermarkRect = null; });
+                },
+                icon: const Icon(Icons.delete_outline),
+                label: const Text('Clear all selected areas'),
+              ),
+              const Divider(height: 28),
+              const Text('Audio volume', style: TextStyle(fontWeight: FontWeight.bold)),
+              Row(children: [
+                const Icon(Icons.volume_down),
+                Expanded(child: Slider(
+                  value: audioVolume, min: 0, max: 2, divisions: 20,
+                  label: '${(audioVolume * 100).round()}%',
+                  onChanged: processing ? null : (v) => setState(() => audioVolume = v),
+                )),
+                Text('${(audioVolume * 100).round()}%'),
+              ]),
+              SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Echo effect'),
+                value: echoEnabled,
+                onChanged: processing ? null : (v) => setState(() => echoEnabled = v),
+              ),
+              const Text('Mute audio between seconds (leave both empty to skip)'),
+              Row(children: [
+                Expanded(child: TextField(
+                  enabled: !processing,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Start seconds'),
+                  onChanged: (v) => muteStart = v,
+                )),
+                const SizedBox(width: 12),
+                Expanded(child: TextField(
+                  enabled: !processing,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'End seconds'),
+                  onChanged: (v) => muteEnd = v,
+                )),
+              ]),
+              OutlinedButton.icon(
+                onPressed: processing ? null : analyzeSilence,
+                icon: const Icon(Icons.graphic_eq),
+                label: const Text('DETECT SILENT SECTIONS'),
+              ),
+              if (audioAnalysis.isNotEmpty)
+                SelectableText(audioAnalysis, style: const TextStyle(fontSize: 12, color: Colors.white70)),
             ],
             const SizedBox(height: 18),
             SizedBox(
