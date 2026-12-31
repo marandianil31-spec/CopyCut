@@ -75,17 +75,17 @@ jobs:
           s = p.read_text()
           s = s.replace(
               '<application',
-              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\\n'
-              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\\n'
-              '<uses-permission android:name="android.permission.WAKE_LOCK" />\\n'
-              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\\n'
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />\n'
+              '<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />\n'
+              '<uses-permission android:name="android.permission.WAKE_LOCK" />\n'
+              '<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
               '<application',
               1
           )
           s = s.replace(
               '</application>',
               '<service android:name=".ProcessingService" android:exported="false" '
-              'android:foregroundServiceType="dataSync" />\\n</application>',
+              'android:foregroundServiceType="dataSync" />\n</application>',
               1
           )
           p.write_text(s)
