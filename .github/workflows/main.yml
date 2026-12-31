@@ -157,10 +157,6 @@ jobs:
         run: |
           echo "=== FFmpeg package dependency ==="
           flutter pub deps | grep -i ffmpeg || true
-          echo "=== Bundled FFmpeg native libraries ==="
-          find "$HOME/.pub-cache" -type f \
-            \\( -name '*ffmpeg*.so' -o -name 'libffmpegkit.so' \\) \
-            -print || true
 
       - name: Check Dart
         run: flutter analyze
