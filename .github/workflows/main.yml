@@ -60,7 +60,7 @@ jobs:
           s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
           dependency = 'implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")'
           if dependency not in s:
-              s += "\\n\\ndependencies {\\n    " + dependency + "\\n}\\n"
+              s += "\n\ndependencies {\n    " + dependency + "\n}\n"
           p.write_text(s)
           print("Configured TensorFlow Lite Task Audio 0.4.4")
           PY
