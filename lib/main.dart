@@ -21,6 +21,7 @@ const Color panel = Color(0xFF191925);
 const Color purple = Color(0xFF8B5CF6);
 
 const MethodChannel processor = MethodChannel('copycut/processor');
+const EventChannel processingEvents = EventChannel('copycut/processing_events');
 
 class CopyCutApp extends StatelessWidget {
   const CopyCutApp({super.key});
@@ -73,6 +74,24 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   String audioAnalysis = '';
   Offset? dragStart;
   Offset? dragCurrent;
+  StreamSubscription<dynamic>? _processingSubscription;
+  int? _activeSessionId;
+  bool _cancelRequested = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _processingSubscription = processingEvents.receiveBroadcastStream().listen((event) {
+      if (event == 'cancel' && processing) {
+        _cancelRequested = true;
+        final sessionId = _activeSessionId;
+        if (sessionId != null) {
+          FFmpegKit.cancel(sessionId);
+        }
+        if (mounted) setState(() => status = 'Cancel requested...');
+      }
+    });
+  }
 
   Future<void> selectVideo() async {
     try {
@@ -379,7 +398,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         },
       );
 
-      await completer.future;
+      _activeSessionId = ffmpegSession.getSessionId();\n      if (_cancelRequested) {\n        await FFmpegKit.cancel(_activeSessionId);\n      }\n      await completer.future;
     } catch (e) {
       showError('Processing error: $e');
     } finally {
