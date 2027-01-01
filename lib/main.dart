@@ -403,10 +403,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           'volume=' + audioVolume.toStringAsFixed(2),
           if (echoEnabled) 'aecho=0.8:0.88:60:0.20',
           if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
-            'volume=enable=between(t,' + (double.tryParse(muteStart) ?? 0).toString() +
-            ',' + (double.tryParse(muteEnd) ?? 0).toString() + '):volume=0',
+            'volume=0:enable=between(t\\,' + (double.tryParse(muteStart) ?? 0).toString() +
+            '\\,' + (double.tryParse(muteEnd) ?? 0).toString() + ')',
           for (final segment in confirmedSongs)
-            'volume=enable=between(t,' + segment.start.toStringAsFixed(3) + ',' + segment.end.toStringAsFixed(3) + '):volume=0',
+            'volume=0:enable=between(t\\,' + segment.start.toStringAsFixed(3) + '\\,' + segment.end.toStringAsFixed(3) + ')',
         ].join(','),
         '-movflags', '+faststart', output.path,
       ];
