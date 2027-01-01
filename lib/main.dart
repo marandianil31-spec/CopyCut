@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math' as math;
+import 'dart:typed_data';
+import 'package:flutter_litert/flutter_litert.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -45,6 +47,14 @@ class CopyCutApp extends StatelessWidget {
   }
 }
 
+class SongCandidate {
+  SongCandidate(this.start, this.end, this.score);
+  final double start;
+  final double end;
+  final double score;
+  bool selected = false;
+}
+
 class CopyCutHome extends StatefulWidget {
   const CopyCutHome({super.key});
 
@@ -72,6 +82,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   String muteStart = '';
   String muteEnd = '';
   String audioAnalysis = '';
+  bool scanningSongs = false;
+  double scanProgress = 0;
+  final List<SongCandidate> songCandidates = [];
+  final List<SongCandidate> confirmedSongs = [];
   Offset? dragStart;
   Offset? dragCurrent;
   StreamSubscription<dynamic>? _processingSubscription;
@@ -240,6 +254,76 @@ class _CopyCutHomeState extends State<CopyCutHome> {
     return outputs.toString();
   }
 
+  Future<void> scanMovieSongs() async {
+    if (videoPath == null || scanningSongs || processing) return;
+    setState(() { scanningSongs = true; scanProgress = 0; songCandidates.clear(); confirmedSongs.clear(); audioAnalysis = 'Preparing offline AI scan...'; });
+    File? pcmFile;
+    Interpreter? interpreter;
+    try {
+      final dir = await getTemporaryDirectory();
+      pcmFile = File(dir.path + '/copycut_scan_' + DateTime.now().millisecondsSinceEpoch.toString() + '.f32');
+      final extract = await FFmpegKit.executeWithArguments(['-y','-i',videoPath!,'-vn','-ac','1','-ar','16000','-f','f32le',pcmFile.path]);
+      if (!ReturnCode.isSuccess(await extract.getReturnCode()) || !pcmFile.existsSync()) throw Exception('Audio extraction failed or video has no audio.');
+      final csv = await rootBundle.loadString('assets/yamnet_class_map.csv');
+      final lines = csv.split(RegExp(r'\r?\n')).where((v) => v.trim().isNotEmpty).toList();
+      if (lines.length != 522) throw Exception('Expected 521 YAMNet labels; found ' + (lines.length - 1).toString());
+      final labels = lines.skip(1).map((line) {
+        final cells = line.split(',');
+        return cells.length > 2 ? cells.sublist(2).join(',').replaceAll('"','').trim() : '';
+      }).toList();
+      final musicIndex = labels.indexWhere((v) => v.toLowerCase() == 'music');
+      final singingIndex = labels.indexWhere((v) => v.toLowerCase() == 'singing');
+      if (musicIndex < 0 || singingIndex < 0) throw Exception('Music/Singing labels missing.');
+      interpreter = await Interpreter.fromAsset('assets/yamnet_classification.tflite');
+      interpreter.allocateTensors();
+      final inputShape = interpreter.getInputTensor(0).shape;
+      final outputs = interpreter.getOutputTensors();
+      final scoreIndex = outputs.indexWhere((t) => t.shape.isNotEmpty && t.shape.last == 521);
+      if (inputShape.length != 2 || inputShape[0] != 1 || inputShape[1] != 15600 || scoreIndex < 0) throw Exception('Unexpected YAMNet tensor shape: ' + inputShape.toString());
+      const rate = 16000, windowSize = 15600, hop = 7680;
+      final audio = await pcmFile.open(mode: FileMode.read);
+      final sampleCount = pcmFile.lengthSync() ~/ 4;
+      final totalWindows = math.max(1, ((sampleCount - 1) / hop).ceil());
+      final hits = <List<double>>[];
+      var index = 0;
+      try {
+        while (index * hop < sampleCount) {
+          final start = index * hop;
+          await audio.setPosition(start * 4);
+          final bytes = await audio.read(windowSize * 4);
+          final view = ByteData.sublistView(bytes);
+          final samples = List<double>.filled(windowSize, 0);
+          final count = math.min(windowSize, bytes.length ~/ 4);
+          for (var j = 0; j < count; j++) { samples[j] = view.getFloat32(j * 4, Endian.little).clamp(-1.0, 1.0); }
+          final shape = outputs[scoreIndex].shape;
+          final output = List.generate(shape[0], (_) => List<double>.filled(521, 0));
+          interpreter.run([samples], output);
+          final music = output[0][musicIndex], singing = output[0][singingIndex];
+          if (music >= 0.35 && (singing >= 0.10 || music >= 0.65)) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, math.max(music, singing)]);
+          index++;
+          if (mounted && index % 5 == 0) setState(() { scanProgress = (index / totalWindows).clamp(0.0,1.0); audioAnalysis = 'AI scanning... ' + (scanProgress * 100).round().toString() + '%'; });
+        }
+      } finally { await audio.close(); }
+      final merged = <SongCandidate>[];
+      for (final hit in hits) {
+        if (merged.isEmpty || hit[0] - merged.last.end > 3.0) { merged.add(SongCandidate(hit[0],hit[1],hit[2])); }
+        else { final last = merged.removeLast(); merged.add(SongCandidate(last.start,math.max(last.end,hit[1]),math.max(last.score,hit[2]))); }
+      }
+      final candidates = merged.where((v) => v.end - v.start >= 20).toList();
+      if (!mounted) return;
+      setState(() { songCandidates.addAll(candidates); scanProgress = 1; audioAnalysis = candidates.isEmpty ? 'No long music candidates found.' : 'Found ' + candidates.length.toString() + ' possible music sections. Preview and confirm each one.'; });
+    } catch (e) { if (mounted) setState(() => audioAnalysis = 'AI scan failed: ' + e.toString()); }
+    finally {
+      interpreter?.close();
+      if (pcmFile != null && await pcmFile.exists()) { try { await pcmFile.delete(); } catch (_) {} }
+      if (mounted) setState(() => scanningSongs = false);
+    }
+  }
+
+  String formatCandidateTime(double value) { final n = value.floor(); return (n ~/ 60).toString().padLeft(2,'0') + ':' + (n % 60).toString().padLeft(2,'0'); }
+  Future<void> previewSongCandidate(SongCandidate candidate) async { if (controller == null) return; await controller!.seekTo(Duration(milliseconds:(candidate.start * 1000).round())); await controller!.play(); showMessage('Preview started. Listen and pause manually.'); }
+  void confirmSongCandidates() { setState(() { confirmedSongs..clear()..addAll(songCandidates.where((v) => v.selected)); }); showMessage(confirmedSongs.length.toString() + ' sections confirmed for mute.'); }
+
   Future<void> analyzeSilence() async {
     if (videoPath == null || processing) return;
     setState(() => audioAnalysis = 'Checking audio for silent sections...');
@@ -309,6 +393,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
             'volume=enable=between(t,' + (double.tryParse(muteStart) ?? 0).toString() +
             ',' + (double.tryParse(muteEnd) ?? 0).toString() + '):volume=0',
+          for (final segment in confirmedSongs)
+            'volume=enable=between(t,' + segment.start.toStringAsFixed(3) + ',' + segment.end.toStringAsFixed(3) + '):volume=0',
         ].join(','),
         '-movflags', '+faststart', output.path,
       ];
@@ -660,6 +746,18 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                   onChanged: (v) => muteEnd = v,
                 )),
               ]),
+              const Divider(height: 28),
+              const Text('AI Movie Song Scanner', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+              const Text('Offline YAMNet finds possible music sections. It cannot reliably separate full songs from BGM or action music. Preview before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: processing || scanningSongs ? null : scanMovieSongs, icon: scanningSongs ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.music_note), label: Text(scanningSongs ? 'SCANNING...' : 'SCAN MOVIE FOR SONGS'))),
+              if (scanningSongs) LinearProgressIndicator(value: scanProgress == 0 ? null : scanProgress),
+              for (var i = 0; i < songCandidates.length; i++)
+                Card(color: panel, child: Column(children: [
+                  CheckboxListTile(value: songCandidates[i].selected, onChanged: (v) => setState(() => songCandidates[i].selected = v ?? false), title: Text('Possible music ' + (i + 1).toString()), subtitle: Text(formatCandidateTime(songCandidates[i].start) + ' - ' + formatCandidateTime(songCandidates[i].end) + ' • Score ' + (songCandidates[i].score * 100).round().toString() + '%')),
+                  TextButton.icon(onPressed: () => previewSongCandidate(songCandidates[i]), icon: const Icon(Icons.play_arrow), label: const Text('PREVIEW')),
+                ])),
+              if (songCandidates.isNotEmpty) FilledButton(onPressed: confirmSongCandidates, child: Text('CONFIRM SELECTED (' + songCandidates.where((v) => v.selected).length.toString() + ')')),
+              if (confirmedSongs.isNotEmpty) Text('Confirmed sections to mute: ' + confirmedSongs.length.toString(), style: const TextStyle(color: Colors.greenAccent)),
               OutlinedButton.icon(
                 onPressed: processing ? null : analyzeSilence,
                 icon: const Icon(Icons.graphic_eq),
