@@ -91,6 +91,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   StreamSubscription<dynamic>? _processingSubscription;
   int? _activeSessionId;
   bool _cancelRequested = false;
+  bool originalQualityMode = true;
 
   @override
   void initState() {
@@ -390,6 +391,13 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       output = File(directory.path + '/copycut_' +
           DateTime.now().millisecondsSinceEpoch.toString() + '.mp4');
       final durationMs = controller?.value.duration.inMilliseconds ?? 0;
+      final sourceDurationSeconds = durationMs / 1000.0;
+      final sourceBitrateKbps = sourceDurationSeconds > 0
+          ? (input.lengthSync() * 8 / sourceDurationSeconds / 1000).round()
+          : 1000;
+      final targetVideoBitrateKbps = originalQualityMode
+          ? math.max(250, sourceBitrateKbps - 96)
+          : 300;
       final arguments = <String>[
         '-y', '-i', input.path,
         '-map', watermarkRect == null ? '0:v:0' : '[vout]',
@@ -397,7 +405,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         watermarkRect == null ? '-vf' : '-filter_complex',
         buildVideoFilter(),
         '-c:v', 'libopenh264',
-        '-b:v', '300k', '-maxrate', '350k', '-bufsize', '600k',
+        '-b:v', targetVideoBitrateKbps.toString() + 'k',
+        if (!originalQualityMode) ...[
+          '-maxrate', '350k', '-bufsize', '600k',
+        ],
         '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '96k',
         '-af',
@@ -732,6 +743,26 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 label: const Text('Clear all selected areas'),
               ),
               const Divider(height: 28),
+              const Text('Export quality', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              SegmentedButton<bool>(
+                segments: const [
+                  ButtonSegment<bool>(value: true, label: Text('Original Quality')),
+                  ButtonSegment<bool>(value: false, label: Text('Small Size')),
+                ],
+                selected: {originalQualityMode},
+                onSelectionChanged: processing
+                    ? null
+                    : (values) => setState(() => originalQualityMode = values.first),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                originalQualityMode
+                    ? 'Keeps the source resolution and targets a bitrate close to the original file.'
+                    : 'Uses a lower video bitrate to reduce the exported file size.',
+                style: const TextStyle(color: Colors.white60, fontSize: 12),
+              ),
+              const SizedBox(height: 18),
               const Text('Audio volume', style: TextStyle(fontWeight: FontWeight.bold)),
               Row(children: [
                 const Icon(Icons.volume_down),
