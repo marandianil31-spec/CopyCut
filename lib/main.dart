@@ -396,8 +396,10 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-map', '0:a?',
         watermarkRect == null ? '-vf' : '-filter_complex',
         buildVideoFilter(),
-        '-c:v', 'mpeg4', '-q:v', '3',
-        '-c:a', 'aac', '-b:a', '192k',
+        '-c:v', 'libopenh264',
+        '-b:v', '300k', '-maxrate', '350k', '-bufsize', '600k',
+        '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '96k',
         '-af',
         [
           'volume=' + audioVolume.toStringAsFixed(2),
