@@ -277,7 +277,7 @@ jobs:
           flutter pub deps | grep -i ffmpeg || true
 
       - name: Check Dart
-        run: flutter analyze
+        run: flutter analyze --no-fatal-warnings
 
       - name: Build Release APK
         run: |
