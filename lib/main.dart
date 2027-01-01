@@ -493,6 +493,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   @override
   void dispose() {
+    _processingSubscription?.cancel();
     controller?.dispose();
     super.dispose();
   }
