@@ -232,7 +232,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       final h = math.max(2, ((r.height * size.height).round() ~/ 2) * 2);
       final effect = mosaicMode
           ? 'scale=iw/12:ih/12:flags=neighbor,scale=iw*12:ih*12:flags=neighbor'
-          : 'boxblur=12:2';
+          : 'boxblur=luma_radius=12:luma_power=2:chroma_radius=6:chroma_power=1';
       outputs.write('[patch$i]crop=$w:$h:$x:$y,$effect[fx$i];');
       outputs.write('[base$i][fx$i]overlay=$x:$y[base${i + 1}];');
     }
