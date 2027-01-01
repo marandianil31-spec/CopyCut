@@ -13,6 +13,7 @@ dependencies:
   video_player: ^2.9.2
   path_provider: ^2.1.5
   ffmpeg_kit_flutter_new_full: ^4.0.2
+  flutter_litert: ^4.5.0
 
 dev_dependencies:
   flutter_test:
@@ -21,4 +22,7 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/yamnet_classification.tflite
+    - assets/yamnet_class_map.csv
   
