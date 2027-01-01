@@ -287,7 +287,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       final inputShape = interpreter.getInputTensor(0).shape;
       final outputs = interpreter.getOutputTensors();
       final scoreIndex = outputs.indexWhere((t) => t.shape.isNotEmpty && t.shape.last == 521);
-      final validInputShape = (inputShape.length == 1 && inputShape[0] == 15600) || (inputShape.length == 2 && inputShape[0] == 1 && inputShape[1] == 15600);\n      if (!validInputShape || scoreIndex < 0) throw Exception('Unsupported YAMNet tensor shape. Input: ' + inputShape.toString() + ', output: ' + (scoreIndex < 0 ? outputs.map((t) => t.shape.toString()).join(', ') : outputs[scoreIndex].shape.toString()));
+      final validInputShape = (inputShape.length == 1 && inputShape[0] == 15600) || (inputShape.length == 2 && inputShape[0] == 1 && inputShape[1] == 15600);
+      if (!validInputShape || scoreIndex < 0) throw Exception('Unsupported YAMNet tensor shape. Input: ' + inputShape.toString() + ', output: ' + (scoreIndex < 0 ? outputs.map((t) => t.shape.toString()).join(', ') : outputs[scoreIndex].shape.toString()));
       const rate = 16000, windowSize = 15600, hop = 7680;
       final audio = await pcmFile.open(mode: FileMode.read);
       final sampleCount = pcmFile.lengthSync() ~/ 4;
