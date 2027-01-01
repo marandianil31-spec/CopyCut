@@ -287,7 +287,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       final inputShape = interpreter.getInputTensor(0).shape;
       final outputs = interpreter.getOutputTensors();
       final scoreIndex = outputs.indexWhere((t) => t.shape.isNotEmpty && t.shape.last == 521);
-      if (inputShape.length != 2 || inputShape[0] != 1 || inputShape[1] != 15600 || scoreIndex < 0) throw Exception('Unexpected YAMNet tensor shape: ' + inputShape.toString());
+      final validInputShape = (inputShape.length == 1 && inputShape[0] == 15600) || (inputShape.length == 2 && inputShape[0] == 1 && inputShape[1] == 15600);\n      if (!validInputShape || scoreIndex < 0) throw Exception('Unsupported YAMNet tensor shape. Input: ' + inputShape.toString() + ', output: ' + (scoreIndex < 0 ? outputs.map((t) => t.shape.toString()).join(', ') : outputs[scoreIndex].shape.toString()));
       const rate = 16000, windowSize = 15600, hop = 7680;
       final audio = await pcmFile.open(mode: FileMode.read);
       final sampleCount = pcmFile.lengthSync() ~/ 4;
@@ -304,9 +304,12 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           final count = math.min(windowSize, bytes.length ~/ 4);
           for (var j = 0; j < count; j++) { samples[j] = view.getFloat32(j * 4, Endian.little).clamp(-1.0, 1.0); }
           final shape = outputs[scoreIndex].shape;
-          final output = List.generate(shape[0], (_) => List<double>.filled(521, 0));
-          interpreter.run([samples], output);
-          final music = output[0][musicIndex], singing = output[0][singingIndex];
+          final output = shape.length == 1
+              ? List<double>.filled(521, 0)
+              : List.generate(shape[0], (_) => List<double>.filled(521, 0));
+          interpreter.run(inputShape.length == 1 ? samples : [samples], output);
+          final scores = shape.length == 1 ? output as List<double> : (output as List<List<double>>)[0];
+          final music = scores[musicIndex], singing = scores[singingIndex];
           if (music >= 0.35 && (singing >= 0.10 || music >= 0.65)) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, math.max(music, singing)]);
           index++;
           if (mounted && index % 5 == 0) setState(() { scanProgress = (index / totalWindows).clamp(0.0,1.0); audioAnalysis = 'AI scanning... ' + (scanProgress * 100).round().toString() + '%'; });
