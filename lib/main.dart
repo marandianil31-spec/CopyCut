@@ -256,7 +256,15 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   Future<void> scanMovieSongs() async {
     if (videoPath == null || scanningSongs || processing) return;
-    setState(() { scanningSongs = true; scanProgress = 0; songCandidates.clear(); confirmedSongs.clear(); audioAnalysis = 'Preparing offline AI scan...'; });
+    if (!mounted) return;
+    setState(() {
+      scanningSongs = true;
+      scanProgress = 0;
+      songCandidates.clear();
+      confirmedSongs.clear();
+      audioAnalysis = 'Scan button tapped. Preparing offline AI scan...';
+    });
+    await Future<void>.delayed(const Duration(milliseconds: 80));
     File? pcmFile;
     Interpreter? interpreter;
     try {
@@ -749,7 +757,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
               const Divider(height: 28),
               const Text('AI Movie Song Scanner', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
               const Text('Offline YAMNet finds possible music sections. It cannot reliably separate full songs from BGM or action music. Preview before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
-              SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: processing || scanningSongs ? null : scanMovieSongs, icon: scanningSongs ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.music_note), label: Text(scanningSongs ? 'SCANNING...' : 'SCAN MOVIE FOR SONGS'))),
+              SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: (processing || scanningSongs || videoPath == null) ? null : () { scanMovieSongs(); }, icon: scanningSongs ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.music_note), label: Text(scanningSongs ? 'SCANNING...' : 'SCAN MOVIE FOR SONGS'))),
               if (scanningSongs) LinearProgressIndicator(value: scanProgress == 0 ? null : scanProgress),
               for (var i = 0; i < songCandidates.length; i++)
                 Card(color: panel, child: Column(children: [
