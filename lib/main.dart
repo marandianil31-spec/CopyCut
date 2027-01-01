@@ -311,7 +311,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           interpreter.run(inputShape.length == 1 ? samples : [samples], output);
           final scores = shape.length == 1 ? output as List<double> : (output as List<List<double>>)[0];
           final music = scores[musicIndex], singing = scores[singingIndex];
-          if (music >= 0.35 && (singing >= 0.10 || music >= 0.65)) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, math.max(music, singing)]);
+          if (music >= 0.45 && singing >= 0.18) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, math.min(1.0, (music + singing) / 2)]);
           index++;
           if (mounted && index % 5 == 0) setState(() { scanProgress = (index / totalWindows).clamp(0.0,1.0); audioAnalysis = 'AI scanning... ' + (scanProgress * 100).round().toString() + '%'; });
         }
@@ -760,7 +760,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
               ]),
               const Divider(height: 28),
               const Text('AI Movie Song Scanner', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const Text('Offline YAMNet finds possible music sections. It cannot reliably separate full songs from BGM or action music. Preview before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              const Text('Strict scan: keeps sections where both music and singing are detected. Instrumental songs may be missed; some background vocals may still appear. Preview before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: (processing || scanningSongs || videoPath == null) ? null : () { scanMovieSongs(); }, icon: scanningSongs ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.music_note), label: Text(scanningSongs ? 'SCANNING...' : 'SCAN MOVIE FOR SONGS'))),
               if (scanningSongs) LinearProgressIndicator(value: scanProgress == 0 ? null : scanProgress),
               for (var i = 0; i < songCandidates.length; i++)
