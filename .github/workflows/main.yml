@@ -58,11 +58,15 @@ jobs:
           s = p.read_text()
           s = s.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 36")
           s = s.replace("minSdk = flutter.minSdkVersion", "minSdk = 24")
-          dependency = 'implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")'
-          if dependency not in s:
-              s += "\n\ndependencies {\n    " + dependency + "\n}\n"
+          dependencies = [
+              'implementation("org.tensorflow:tensorflow-lite-task-audio:0.4.4")',
+              'implementation("com.google.auto.value:auto-value-annotations:1.11.0")',
+          ]
+          missing = [d for d in dependencies if d not in s]
+          if missing:
+              s += "\n\ndependencies {\n" + "\n".join("    " + d for d in missing) + "\n}\n"
           p.write_text(s)
-          print("Configured TensorFlow Lite Task Audio 0.4.4")
+          print("Configured TensorFlow Lite Task Audio and AutoValue annotations")
           PY
 
       - name: Create Gallery Saver and Foreground Processing Service
