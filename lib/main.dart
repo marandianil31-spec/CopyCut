@@ -500,7 +500,14 @@ class _CopyCutHomeState extends State<CopyCutHome> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
+    return PopScope<Object?>(
+      canPop: !processing,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && processing) {
+          processor.invokeMethod<bool>('moveTaskToBack');
+        }
+      },
+      child: Scaffold(
       appBar: AppBar(
         backgroundColor: bg,
         title: const Row(
@@ -762,6 +769,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
             ),
           ],
         ),
+      ),
       ),
     );
   }
