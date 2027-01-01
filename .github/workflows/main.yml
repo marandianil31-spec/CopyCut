@@ -40,13 +40,22 @@ jobs:
           curl --fail --location --retry 3 \
             "https://huggingface.co/thelou1s/yamnet/resolve/main/lite-model_yamnet_classification_tflite_1.tflite" \
             --output android/app/src/main/assets/yamnet_classification.tflite
+          mkdir -p assets
+          cp android/app/src/main/assets/yamnet_classification.tflite assets/yamnet_classification.tflite
+          curl --fail --location --retry 3 \
+            "https://storage.googleapis.com/audioset/yamnet/yamnet_class_map.csv" \
+            --output assets/yamnet_class_map.csv
           python3 - <<'PY'
           from pathlib import Path
-          p = Path("android/app/src/main/assets/yamnet_classification.tflite")
-          data = p.read_bytes()
-          if len(data) < 8 or data[4:8] != b"TFL3":
+          import csv
+          model = Path("assets/yamnet_classification.tflite").read_bytes()
+          if len(model) < 8 or model[4:8] != b"TFL3":
               raise SystemExit("Downloaded file is not a valid TFLite model")
-          print(f"Validated YAMNet TFLite model: {len(data)} bytes")
+          with Path("assets/yamnet_class_map.csv").open(newline="", encoding="utf-8") as f:
+              rows = list(csv.DictReader(f))
+          if len(rows) != 521:
+              raise SystemExit(f"Expected 521 YAMNet labels, got {len(rows)}")
+          print(f"Validated YAMNet model ({len(model)} bytes) and {len(rows)} labels")
           PY
 
       - name: Configure Android
