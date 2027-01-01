@@ -43,7 +43,7 @@ jobs:
           mkdir -p assets
           cp android/app/src/main/assets/yamnet_classification.tflite assets/yamnet_classification.tflite
           curl --fail --location --retry 3 \
-            "https://storage.googleapis.com/audioset/yamnet/yamnet_class_map.csv" \
+            "https://raw.githubusercontent.com/tensorflow/models/master/research/audioset/yamnet/yamnet_class_map.csv" \
             --output assets/yamnet_class_map.csv
           python3 - <<'PY'
           from pathlib import Path
