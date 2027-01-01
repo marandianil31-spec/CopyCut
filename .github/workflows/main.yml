@@ -38,7 +38,7 @@ jobs:
         run: |
           mkdir -p android/app/src/main/assets
           curl --fail --location --retry 3 \
-            "https://huggingface.co/thelou1s/yamnet/resolve/main/lite-model_yamnet_classification_tflite_1.tflite" \
+            "https://tfhub.dev/google/lite-model/yamnet/classification/tflite/1?lite-format=tflite" \
             --output android/app/src/main/assets/yamnet_classification.tflite
           mkdir -p assets
           cp android/app/src/main/assets/yamnet_classification.tflite assets/yamnet_classification.tflite
