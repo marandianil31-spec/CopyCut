@@ -314,7 +314,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
           interpreter.run(inputShape.length == 1 ? samples : [samples], output);
           final scores = shape.length == 1 ? output as List<double> : (output as List<List<double>>)[0];
           final music = scores[musicIndex], singing = scores[singingIndex];
-          if (singing >= 0.18 || (music >= 0.45 && singing >= 0.10)) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, math.min(1.0, math.max(singing, (music + singing) / 2))]);
+          if (singing >= 0.18) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, singing]);
           index++;
           if (mounted && index % 5 == 0) setState(() { scanProgress = (index / totalWindows).clamp(0.0,1.0); audioAnalysis = 'AI scanning... ' + (scanProgress * 100).round().toString() + '%'; });
         }
@@ -825,7 +825,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
               ]),
               const Divider(height: 28),
               const Text('AI Movie Song Scanner', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
-              const Text('Detects singing and humming, including short sections. Instrumental-only music may be missed, and some non-singing sounds may be flagged. Preview every section before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
+              const Text('Detects singing vocals only. Instrumental-only music is not targeted. Some non-singing sounds may still be flagged, so preview every section before confirming.', style: TextStyle(color: Colors.white60, fontSize: 12)),
               SizedBox(width: double.infinity, child: OutlinedButton.icon(onPressed: (processing || scanningSongs || videoPath == null) ? null : () { scanMovieSongs(); }, icon: scanningSongs ? const SizedBox(width: 18,height: 18,child: CircularProgressIndicator(strokeWidth: 2)) : const Icon(Icons.music_note), label: Text(scanningSongs ? 'SCANNING...' : 'SCAN MOVIE FOR SONGS'))),
               if (scanningSongs) LinearProgressIndicator(value: scanProgress == 0 ? null : scanProgress),
               for (var i = 0; i < songCandidates.length; i++)
