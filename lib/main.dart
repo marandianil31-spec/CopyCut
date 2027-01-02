@@ -92,6 +92,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   int? _activeSessionId;
   bool _cancelRequested = false;
   bool originalQualityMode = true;
+  double playbackSpeed = 1.0;
 
   @override
   void initState() {
@@ -228,7 +229,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
   }
 
   String buildVideoFilter() {
-    const zoom = 'scale=iw*1.01:ih*1.01,crop=trunc(iw/1.01/2)*2:trunc(ih/1.01/2)*2';
+    final speedFilter = playbackSpeed == 1.0 ? '' : 'setpts=PTS/${playbackSpeed.toStringAsFixed(2)},';
+    final zoom = speedFilter + 'scale=iw*1.01:ih*1.01,crop=trunc(iw/1.01/2)*2:trunc(ih/1.01/2)*2';
     if (effectRects.isEmpty) return zoom;
 
     final size = controller!.value.size;
@@ -413,6 +415,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-c:a', 'aac', '-b:a', '96k',
         '-af',
         [
+          if (playbackSpeed != 1.0) 'atempo=' + playbackSpeed.toStringAsFixed(2),
           'volume=' + audioVolume.toStringAsFixed(2),
           if (echoEnabled) 'aecho=0.8:0.90:180:0.45',
           if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
@@ -741,6 +744,31 @@ class _CopyCutHomeState extends State<CopyCutHome> {
                 },
                 icon: const Icon(Icons.delete_outline),
                 label: const Text('Clear all selected areas'),
+              ),
+              const Divider(height: 28),
+              const Text('Video speed', style: TextStyle(fontWeight: FontWeight.bold)),
+              const SizedBox(height: 8),
+              SegmentedButton<double>(
+                segments: const [
+                  ButtonSegment<double>(value: 0.5, label: Text('0.5×')),
+                  ButtonSegment<double>(value: 0.75, label: Text('0.75×')),
+                  ButtonSegment<double>(value: 1.0, label: Text('1×')),
+                  ButtonSegment<double>(value: 1.5, label: Text('1.5×')),
+                  ButtonSegment<double>(value: 2.0, label: Text('2×')),
+                ],
+                selected: {playbackSpeed},
+                onSelectionChanged: processing ? null : (values) async {
+                  final speed = values.first;
+                  setState(() => playbackSpeed = speed);
+                  if (controller != null && controller!.value.isInitialized) {
+                    await controller!.setPlaybackSpeed(speed);
+                  }
+                },
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Speed applies to video and audio during preview and export.',
+                style: TextStyle(color: Colors.white60, fontSize: 12),
               ),
               const Divider(height: 28),
               const Text('Export quality', style: TextStyle(fontWeight: FontWeight.bold)),
