@@ -297,6 +297,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       final sampleCount = pcmFile.lengthSync() ~/ 4;
       final totalWindows = math.max(1, ((sampleCount - 1) / hop).ceil());
       final hits = <List<double>>[];
+      var maxSingingScore = 0.0;
       var index = 0;
       try {
         while (index * hop < sampleCount) {
@@ -313,8 +314,11 @@ class _CopyCutHomeState extends State<CopyCutHome> {
               : List.generate(shape[0], (_) => List<double>.filled(521, 0));
           interpreter.run(inputShape.length == 1 ? samples : [samples], output);
           final scores = shape.length == 1 ? output as List<double> : (output as List<List<double>>)[0];
-          final music = scores[musicIndex], singing = scores[singingIndex];
-          if (singing >= 0.18) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, singing]);
+          final singing = scores[singingIndex];
+          if (singing > maxSingingScore) maxSingingScore = singing;
+          // YAMNet's Singing score can be modest on movie mixes; use a lower
+          // threshold and keep manual preview/confirmation to control false positives.
+          if (singing >= 0.08) hits.add([start / rate, math.min(sampleCount, start + windowSize) / rate, singing]);
           index++;
           if (mounted && index % 5 == 0) setState(() { scanProgress = (index / totalWindows).clamp(0.0,1.0); audioAnalysis = 'AI scanning... ' + (scanProgress * 100).round().toString() + '%'; });
         }
@@ -324,9 +328,9 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         if (merged.isEmpty || hit[0] - merged.last.end > 1.2) { merged.add(SongCandidate(hit[0],hit[1],hit[2])); }
         else { final last = merged.removeLast(); merged.add(SongCandidate(last.start,math.max(last.end,hit[1]),math.max(last.score,hit[2]))); }
       }
-      final candidates = merged.where((v) => v.end - v.start >= 1.0).toList();
+      final candidates = merged.where((v) => v.end - v.start >= 0.5).toList();
       if (!mounted) return;
-      setState(() { songCandidates.addAll(candidates); scanProgress = 1; audioAnalysis = candidates.isEmpty ? 'No long music candidates found.' : 'Found ' + candidates.length.toString() + ' possible music sections. Preview and confirm each one.'; });
+      setState(() { songCandidates.addAll(candidates); scanProgress = 1; audioAnalysis = candidates.isEmpty ? 'No singing candidates found. Highest Singing score: ' + (maxSingingScore * 100).toStringAsFixed(1) + '%. Try a clearer/louder vocal sample.' : 'Found ' + candidates.length.toString() + ' possible singing sections. Highest score: ' + (maxSingingScore * 100).toStringAsFixed(1) + '%. Preview and confirm each one.'; });
     } catch (e) { if (mounted) setState(() => audioAnalysis = 'AI scan failed: ' + e.toString()); }
     finally {
       interpreter?.close();
