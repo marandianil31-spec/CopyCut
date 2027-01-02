@@ -415,6 +415,8 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-c:a', 'aac', '-b:a', '96k',
         '-af',
         [
+          // Slightly raise pitch by 3% and compensate duration so timing stays aligned.
+          'asetrate=49440,aresample=48000,atempo=0.97087',
           if (playbackSpeed != 1.0) 'atempo=' + playbackSpeed.toStringAsFixed(2),
           'volume=' + audioVolume.toStringAsFixed(2),
           if (echoEnabled) 'aecho=0.8:0.90:180:0.45',
