@@ -401,7 +401,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
       final arguments = <String>[
         '-y', '-i', input.path,
         '-map', watermarkRect == null ? '0:v:0' : '[vout]',
-        '-map', '0:a?',
+        '-map', '0:a:0?',
         watermarkRect == null ? '-vf' : '-filter_complex',
         buildVideoFilter(),
         '-c:v', 'libopenh264',
@@ -414,7 +414,7 @@ class _CopyCutHomeState extends State<CopyCutHome> {
         '-af',
         [
           'volume=' + audioVolume.toStringAsFixed(2),
-          if (echoEnabled) 'aecho=0.8:0.88:60:0.20',
+          if (echoEnabled) 'aecho=0.8:0.90:180:0.45',
           if ((double.tryParse(muteEnd) ?? 0) > (double.tryParse(muteStart) ?? 0))
             "volume=0:enable='between(t," + (double.tryParse(muteStart) ?? 0).toString() +
             "," + (double.tryParse(muteEnd) ?? 0).toString() + ")'",
